@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini SIEM · Alerts</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d; --text: #e6edf3; --muted: #8b949e;
+    --critical: #f85149; --high: #ff8c42; --medium: #d29922; --low: #58a6ff; --accent: #2f81f7;
+    --bar: #21262d;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fa; --panel: #ffffff; --border: #d0d7de; --text: #1f2328; --muted: #656d76;
+      --critical: #cf222e; --high: #bc4c00; --medium: #9a6700; --low: #0969da; --accent: #0969da;
+      --bar: #eaeef2;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 1200px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  .sub { color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .card, .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .card .n { font-size: 28px; font-weight: 600; line-height: 1.1; }
+  .card .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .card.critical { border-left: 4px solid var(--critical); } .card.high { border-left: 4px solid var(--high); }
+  .card.medium { border-left: 4px solid var(--medium); } .card.low { border-left: 4px solid var(--low); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  h2 { font-size: 13px; margin: 0 0 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .row { display: grid; grid-template-columns: 150px 1fr 32px; gap: 10px; align-items: center; margin: 6px 0; font-size: 13px; }
+  .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track { background: var(--bar); border-radius: 4px; height: 8px; overflow: hidden; }
+  .fill { background: var(--accent); height: 100%; }
+  .row .v { text-align: right; color: var(--muted); }
+  form.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+  label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+  select, input, button, .reset {
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; font: inherit; }
+  button { background: var(--accent); border-color: var(--accent); color: #fff; cursor: pointer; }
+  .reset { text-decoration: none; color: var(--muted); }
+  .tablewrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+          text-transform: uppercase; color: #fff; }
+  .pill.critical { background: var(--critical); } .pill.high { background: var(--high); }
+  .pill.medium { background: var(--medium); } .pill.low { background: var(--low); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { margin: 8px 0; color: var(--muted); }
+  pre { margin: 6px 0 0; padding: 10px; background: var(--bg); border: 1px solid var(--border);
+        border-radius: 6px; overflow-x: auto; font-size: 11.5px; white-space: pre-wrap; word-break: break-all; }
+  a { color: var(--accent); }
+  .empty { padding: 28px; text-align: center; color: var(--muted); }
+  footer { margin-top: 20px; color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Mini SIEM</h1>
+    <span class="sub">Log analysis &amp; detection · alerts mapped to MITRE ATT&amp;CK</span>
+  </header>
+
+  <section class="cards">
+    <div class="card"><div class="n">{{ stats.total }}</div><div class="l">Total alerts</div></div>
+    {% for sev in severities %}
+    <div class="card {{ sev }}"><div class="n">{{ stats.by_severity[sev] }}</div><div class="l">{{ sev }}</div></div>
+    {% endfor %}
+  </section>
+
+  <section class="grid2">
+    <div class="panel">
+      <h2>Top source IPs</h2>
+      {% for item in stats.top_ips %}
+      <div class="row">
+        <span class="name mono">{{ item.src_ip }}</span>
+        <span class="track"><span class="fill" style="display:block;width:{{ (item.alerts / max_ip * 100) | round | int }}%"></span></span>
+        <span class="v">{{ item.alerts }}</span>
+      </div>
+      {% else %}<div class="sub">No data.</div>{% endfor %}
+    </div>
+    <div class="panel">
+      <h2>ATT&amp;CK tactics</h2>
+      {% for item in stats.tactics %}
+      <div class="row">
+        <span class="name">{{ item.tactic }}</span>
+        <span class="track"><span class="fill" style="display:block;width:{{ (item.alerts / max_tactic * 100) | round | int }}%"></span></span>
+        <span class="v">{{ item.alerts }}</span>
+      </div>
+      {% else %}<div class="sub">No data.</div>{% endfor %}
+    </div>
+  </section>
+
+  <form class="filters" method="get">
+    <label>Min severity
+      <select name="severity">
+        <option value="">any</option>
+        {% for sev in severities %}<option value="{{ sev }}" {{ 'selected' if selected.severity == sev }}>{{ sev }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Rule
+      <select name="rule">
+        <option value="">all</option>
+        {% for rid in stats.rule_ids %}<option value="{{ rid }}" {{ 'selected' if selected.rule == rid }}>{{ rid }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Source IP <input name="ip" value="{{ selected.ip }}" placeholder="203.0.113.45"></label>
+    <button type="submit">Filter</button>
+    <a class="reset" href="/">Reset</a>
+  </form>
+
+  <div class="tablewrap">
+    {% if alerts %}
+    <table>
+      <thead><tr><th>Severity</th><th>First seen (UTC)</th><th>Alert</th><th>Source</th><th>Events</th><th>ATT&amp;CK</th></tr></thead>
+      <tbody>
+      {% for a in alerts %}
+      <tr>
+        <td><span class="pill {{ a.severity.label }}">{{ a.severity.label }}</span></td>
+        <td class="mono">{{ a.first_seen.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+        <td>
+          <details>
+            <summary>{{ a.title }}</summary>
+            <p>{{ a.description }}</p>
+            <pre>{% for line in a.evidence %}{{ line }}
+{% endfor %}{% if a.count > a.evidence | length %}… {{ a.count - a.evidence | length }} more event(s){% endif %}</pre>
+          </details>
+        </td>
+        <td class="mono">{{ a.src_ip }}</td>
+        <td>{{ a.count }}</td>
+        <td><a href="{{ technique_url(a.technique_id) }}" rel="noopener noreferrer">{{ a.technique_id }}</a><br><span class="sub">{{ a.tactic }}</span></td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">No alerts match these filters. Run <span class="mono">minisiem demo</span> to load sample data.</div>
+    {% endif %}
+  </div>
+
+  <footer>{{ alerts | length }} alert(s) shown · evidence is raw log content and is HTML-escaped · JSON API: <a href="/api/alerts">/api/alerts</a></footer>
+</main>
+</body>
+</html>
